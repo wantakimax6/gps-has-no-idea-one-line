@@ -23,23 +23,74 @@ import { fileURLToPath } from "node:url";
 const JOKE =
   "Your destination is on the right. So is a goat. I trust the goat more than the map right now.";
 
-function checkLine(line: string): number {
-  const length = [...line].length;
-  if (length < 1 || length > 200) {
-    throw new Error(
-      `Entry must be 1 to 200 characters for the gate, but got ${length}.`,
-    );
+// Every gate the entry must pass, as a named check that returns a specific
+// problem description (or null when the line passes that gate). Keeping each
+// gate separate means a failed run says exactly which rule broke and why,
+// instead of failing on a single generic message.
+type Gate = {
+  name: string;
+  check: (line: string) => string | null;
+};
+
+// Invisible characters that can sneak into a line without showing up in an
+// editor: C0/C1 controls, DEL, zero-width and directional formatting marks,
+// and the byte-order mark. Any of them would make the entry look right
+// while containing bytes the gate never intended to accept.
+const INVISIBLE_CONTROL = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
+
+const GATES: Gate[] = [
+  {
+    name: "length",
+    check: (line) => {
+      const length = [...line].length;
+      if (length < 1) return "entry is empty";
+      if (length > 200) return `entry is ${length} characters, over the 200 limit`;
+      return null;
+    },
+  },
+  {
+    name: "non-blank",
+    check: (line) =>
+      line.trim().length === 0
+        ? "entry is only whitespace, with no visible characters"
+        : null,
+  },
+  {
+    name: "single-line",
+    check: (line) =>
+      /[\r\n\u2028\u2029]/.test(line)
+        ? "entry contains a line break and is not exactly one line"
+        : null,
+  },
+  {
+    name: "no-invisible-characters",
+    check: (line) => {
+      const match = INVISIBLE_CONTROL.exec(line);
+      if (match === null) return null;
+      const codePoint = match[0].codePointAt(0)!.toString(16).toUpperCase();
+      return `entry contains invisible control character U+${codePoint.padStart(4, "0")} at index ${match.index}`;
+    },
+  },
+  {
+    name: "no-surrounding-whitespace",
+    check: (line) =>
+      line !== line.trim()
+        ? "entry has leading or trailing whitespace"
+        : null,
+  },
+];
+
+function validateLine(line: string): number {
+  for (const gate of GATES) {
+    const problem = gate.check(line);
+    if (problem !== null) {
+      throw new Error(`Gate "${gate.name}" failed: ${problem}.`);
+    }
   }
-  if (line.trim().length === 0) {
-    throw new Error("Entry must not be only whitespace.");
-  }
-  if (/[\r\n\u2028\u2029]/.test(line)) {
-    throw new Error("Entry must be exactly one line with no line breaks.");
-  }
-  return length;
+  return [...line].length;
 }
 
-const length = checkLine(JOKE);
+const length = validateLine(JOKE);
 
 // The grader sets MAKEFUN_OUTPUT_DIR; otherwise write to the "output"
 // directory beside this file. A relative value is resolved against this
